@@ -1,0 +1,944 @@
+```react
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  Sparkles, 
+  Settings, 
+  Code, 
+  Play, 
+  Smartphone, 
+  Globe, 
+  Layers, 
+  Send, 
+  RefreshCw, 
+  Eye, 
+  Copy, 
+  Check, 
+  AlertCircle,
+  Cpu,
+  Lock,
+  MessageSquare,
+  History,
+  RotateCcw,
+  User,
+  Bot,
+  HelpCircle,
+  Mic,
+  MicOff,
+  Volume2,
+  Download,
+  FileCode,
+  FileArchive,
+  Menu
+} from 'lucide-react';
+
+export default function App() {
+  // --- STATE UTAMA ---
+  const [provider, setProvider] = useState('gemini');
+  const [apiKey, setApiKey] = useState('');
+  const [initialPrompt, setInitialPrompt] = useState('');
+  const [targetPlatform, setTargetPlatform] = useState('web'); // 'web' atau 'mobile'
+  const [generatedCode, setGeneratedCode] = useState('');
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [activeTab, setActiveTab] = useState('preview'); // 'preview' atau 'code'
+  const [errorMsg, setErrorMsg] = useState('');
+  const [copied, setCopied] = useState(false);
+  
+  // --- STATE REVISI / ITERASI ---
+  const [revisionPrompt, setRevisionPrompt] = useState('');
+  // Riwayat versi kode: [{ version: 1, prompt: "...", code: "..." }]
+  const [historyList, setHistoryList] = useState([]);
+  const [currentVersion, setCurrentVersion] = useState(0);
+  // Log percakapan chat revisi
+  const [chatLogs, setChatLogs] = useState([]);
+  
+  // --- STATE VOICE-TO-CODE (SPEECH RECOGNITION) ---
+  const [isSpeechSupported, setIsSpeechSupported] = useState(false);
+  const [isListeningInitial, setIsListeningInitial] = useState(false);
+  const [isListeningRevision, setIsListeningRevision] = useState(false);
+  const [speechStatus, setSpeechStatus] = useState('');
+
+  // --- STATE EKSPOR ---
+  const [isExporting, setIsExporting] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+
+  // State untuk melacak status kompilasi preview
+  const [previewKey, setPreviewKey] = useState(0);
+  const iframeRef = useRef(null);
+  const chatEndRef = useRef(null);
+  const recognitionRef = useRef(null);
+
+  // Default Template untuk First Load (Sebagai Contoh Awal)
+  const defaultWebTemplate = `<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kalkulator Diet Cantik</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-950 text-white min-h-screen flex items-center justify-center p-4">
+    <div class="bg-slate-900 p-6 rounded-2xl shadow-2xl w-full max-w-md border border-slate-800">
+        <div class="flex items-center gap-3 mb-6">
+            <div class="bg-emerald-500/20 p-2 rounded-xl text-emerald-400">
+                <i data-lucide="activity" class="w-6 h-6"></i>
+            </div>
+            <div>
+                <h1 class="text-lg font-bold">FitCalc AI</h1>
+                <p class="text-xs text-slate-400">Kalkulator kesehatan harianmu</p>
+            </div>
+        </div>
+        
+        <div class="space-y-4 mb-6">
+            <div>
+                <label class="block text-xs text-slate-400 mb-1.5 font-medium">Berat Badan (kg)</label>
+                <input id="weight" type="number" value="70" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            </div>
+            <div>
+                <label class="block text-xs text-slate-400 mb-1.5 font-medium">Tinggi Badan (cm)</label>
+                <input id="height" type="number" value="170" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            </div>
+        </div>
+
+        <button id="calc-btn" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl transition duration-200 flex items-center justify-center gap-2">
+            <i data-lucide="calculator" class="w-4 h-4"></i>
+            <span>Hitung BMI & Kalori</span>
+        </button>
+
+        <div id="result-box" class="mt-6 p-4 bg-slate-800/50 border border-slate-800 rounded-xl hidden">
+            <h3 class="text-xs text-slate-400 font-bold uppercase tracking-wider mb-2">Hasil Analisis</h3>
+            <div class="flex justify-between items-center mb-1">
+                <span class="text-sm">BMI Anda:</span>
+                <span id="bmi-val" class="font-bold text-emerald-400 text-lg">24.2</span>
+            </div>
+            <div class="flex justify-between items-center">
+                <span class="text-sm">Status:</span>
+                <span id="bmi-status" class="text-xs bg-emerald-500/20 text-emerald-400 px-2.5 py-1 rounded-full font-semibold">Normal</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        lucide.createIcons();
+
+        const weightInput = document.getElementById('weight');
+        const heightInput = document.getElementById('height');
+        const calcBtn = document.getElementById('calc-btn');
+        const resultBox = document.getElementById('result-box');
+        const bmiVal = document.getElementById('bmi-val');
+        const bmiStatus = document.getElementById('bmi-status');
+
+        calcBtn.addEventListener('click', () => {
+            const w = parseFloat(weightInput.value);
+            const h = parseFloat(heightInput.value) / 100;
+            
+            if (w && h) {
+                const bmi = (w / (h * h)).toFixed(1);
+                bmiVal.innerText = bmi;
+                
+                let status = 'Normal';
+                let colorClass = 'bg-emerald-500/20 text-emerald-400';
+                
+                if (bmi < 18.5) {
+                    status = 'Kurang Berat';
+                    colorClass = 'bg-amber-500/20 text-amber-400';
+                } else if (bmi >= 25) {
+                    status = 'Kelebihan Berat';
+                    colorClass = 'bg-rose-500/20 text-rose-400';
+                }
+                
+                bmiStatus.innerText = status;
+                bmiStatus.className = 'text-xs px-2.5 py-1 rounded-full font-semibold ' + colorClass;
+                resultBox.classList.remove('hidden');
+            }
+        });
+    </script>
+</body>
+</html>`;
+
+  // --- MEMUAT JSZIP SECARA DINAMIS ---
+  useEffect(() => {
+    const script = document.createElement('script');
+    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+    script.async = true;
+    document.body.appendChild(script);
+
+    // Inisialisasi Speech Recognition
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      setIsSpeechSupported(true);
+      const recog = new SpeechRecognition();
+      recog.continuous = false;
+      recog.lang = 'id-ID';
+      recog.interimResults = false;
+      recognitionRef.current = recog;
+    }
+
+    if (historyList.length === 0) {
+      const initialItem = {
+        version: 1,
+        prompt: 'Inisialisasi aplikasi contoh bawaan FitCalc',
+        code: defaultWebTemplate
+      };
+      setGeneratedCode(defaultWebTemplate);
+      setHistoryList([initialItem]);
+      setCurrentVersion(1);
+      setChatLogs([{
+        sender: 'ai',
+        text: 'Halo! Saya asisten VibeCode AI-mu. Aplikasi contoh "FitCalc" telah siap. Gunakan mikrofon 🎙️ atau tuliskan revisi fitur yang kamu inginkan lewat panel chat!',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      }]);
+    }
+  }, []);
+
+  // Auto-scroll chat ke bawah ketika ada pesan baru
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [chatLogs]);
+
+  // Handler Copy Code ke Clipboard
+  const handleCopy = () => {
+    document.execCommand('copy'); 
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  // --- LOGIKA MENYALAKAN MIKROFON ---
+  const toggleListening = (target) => {
+    if (!isSpeechSupported || !recognitionRef.current) {
+      setErrorMsg('Browser Anda tidak mendukung fitur Voice Recognition.');
+      return;
+    }
+
+    if (target === 'initial') {
+      if (isListeningInitial) {
+        recognitionRef.current.stop();
+        setIsListeningInitial(false);
+        setSpeechStatus('');
+      } else {
+        setIsListeningRevision(false);
+        setIsListeningInitial(true);
+        setSpeechStatus('Mendengarkan ucapanmu...');
+        
+        recognitionRef.current.onresult = (event) => {
+          const resultText = event.results[0][0].transcript;
+          setInitialPrompt(prev => prev ? `${prev} ${resultText}` : resultText);
+          setIsListeningInitial(false);
+          setSpeechStatus('');
+        };
+
+        recognitionRef.current.onerror = (e) => {
+          console.error(e);
+          setIsListeningInitial(false);
+          setSpeechStatus('Gagal mendeteksi suara.');
+          setTimeout(() => setSpeechStatus(''), 3000);
+        };
+
+        recognitionRef.current.onend = () => {
+          setIsListeningInitial(false);
+        };
+
+        recognitionRef.current.start();
+      }
+    } else if (target === 'revision') {
+      if (isListeningRevision) {
+        recognitionRef.current.stop();
+        setIsListeningRevision(false);
+        setSpeechStatus('');
+      } else {
+        setIsListeningInitial(false);
+        setIsListeningRevision(true);
+        setSpeechStatus('Mendengarkan revisimu...');
+        
+        recognitionRef.current.onresult = (event) => {
+          const resultText = event.results[0][0].transcript;
+          setRevisionPrompt(prev => prev ? `${prev} ${resultText}` : resultText);
+          setIsListeningRevision(false);
+          setSpeechStatus('');
+        };
+
+        recognitionRef.current.onerror = (e) => {
+          console.error(e);
+          setIsListeningRevision(false);
+          setSpeechStatus('Gagal mendeteksi suara.');
+          setTimeout(() => setSpeechStatus(''), 3000);
+        };
+
+        recognitionRef.current.onend = () => {
+          setIsListeningRevision(false);
+        };
+
+        recognitionRef.current.start();
+      }
+    }
+  };
+
+  // 1. KODE GENERASI AWAL (Membuat Aplikasi dari Nol)
+  const generateInitialApp = async () => {
+    if (!initialPrompt.trim()) {
+      setErrorMsg('Tolong deskripsikan aplikasi yang ingin kamu buat terlebih dahulu!');
+      return;
+    }
+    
+    setErrorMsg('');
+    setIsGenerating(true);
+
+    const systemPrompt = `Kamu adalah AI Vibe Coding Engine untuk pemula.
+Tugasmu adalah menghasilkan SATU FILE HTML lengkap (berisi HTML, CSS melalui Tailwind CSS CDN, dan JavaScript interaktif) yang merepresentasikan aplikasi web atau prototipe mobile yang diminta oleh pengguna.
+PENGGUNA TIDAK MEMILIKI PENGETAHUAN CODING, jadi aplikasinya harus benar-benar siap pakai, memiliki desain UI/UX yang sangat premium, modern (menggunakan Tailwind CSS, rounded corner yang konsisten, bayangan indah), dan interaktif.
+
+PENTING:
+1. Kembalikan HANYA kode HTML mentah yang valid. JANGAN letakkan penjelasan apa pun di luar blok kode HTML.
+2. Gunakan CDN Tailwind: <script src="https://cdn.tailwindcss.com"></script>
+3. Gunakan Lucide Icons: <script src="https://unpkg.com/lucide@latest"></script> dan panggil "lucide.createIcons();" di JavaScript-mu.
+4. Jika targetPlatform adalah 'mobile', bungkus tampilannya dalam simulator smartphone yang interaktif di tengah layar.`;
+
+    const userQuery = `Buat sebuah aplikasi bertema ${targetPlatform === 'web' ? 'Web Application' : 'Mobile Smartphone App UI'}. 
+Spesifikasi aplikasi: ${initialPrompt}
+Pastikan kodenya responsif, elegan, interaktif, dan ditulis dalam satu dokumen utuh.`;
+
+    let attempts = 0;
+    const maxRetries = 5;
+    let success = false;
+    let currentDelay = 1000;
+
+    while (attempts < maxRetries && !success) {
+      try {
+        const responseText = await callAIAPI(systemPrompt, userQuery);
+        const cleanedCode = cleanCodeMarkup(responseText);
+
+        setGeneratedCode(cleanedCode);
+        
+        const newVersion = {
+          version: 1,
+          prompt: initialPrompt,
+          code: cleanedCode
+        };
+        setHistoryList([newVersion]);
+        setCurrentVersion(1);
+
+        setChatLogs([
+          {
+            sender: 'ai',
+            text: `Aplikasi berhasil dibuat! (Versi 1). Silakan cek di panel kanan. Kamu bisa meminta perubahan seperti "Ubah warna latar belakang menjadi ungu" atau "Tambahkan tombol ekspor data" melalui chat di bawah atau pakai mic 🎙️.`,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          }
+        ]);
+
+        setPreviewKey(prev => prev + 1);
+        success = true;
+      } catch (err) {
+        attempts++;
+        if (attempts >= maxRetries) {
+          setErrorMsg(`Gagal memanggil AI. Pastikan API Key benar. Error: ${err.message}`);
+        } else {
+          await new Promise(resolve => setTimeout(resolve, currentDelay));
+          currentDelay *= 2;
+        }
+      }
+    }
+    setIsGenerating(false);
+  };
+
+  // 2. KODE ITERASI/REVISI BERKELANJUTAN (Mengubah Kode yang Ada)
+  const generateRevision = async () => {
+    if (!revisionPrompt.trim()) return;
+    
+    setErrorMsg('');
+    setIsGenerating(true);
+
+    const userMsg = revisionPrompt;
+    setRevisionPrompt('');
+
+    setChatLogs(prev => [...prev, {
+      sender: 'user',
+      text: userMsg,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    }]);
+
+    const systemPrompt = `Kamu adalah AI Refactoring Engine tingkat lanjut. Tugasmu adalah memodifikasi kode HTML/JS/CSS yang sudah ada berdasarkan instruksi revisi dari user.
+Kamu harus mengembalikan SELURUH KODE HTML baru yang sudah diperbaiki secara lengkap (Bukan sekadar potongan kode/snippet). 
+
+PENTING:
+1. Pertahankan semua fitur, gaya, dan logika fungsional lama yang tidak diminta untuk diubah.
+2. Terapkan revisi baru dengan kualitas UI/UX premium yang konsisten menggunakan Tailwind CSS.
+3. Kembalikan HANYA kode HTML utuh yang valid di dalam blok kode. Jangan berikan kalimat penjelasan pembuka atau penutup di luar blok kode.`;
+
+    const userQuery = `KODE SAAT INI:
+\`\`\`html
+${generatedCode}
+\`\`\`
+
+INSTRUKSI REVISI DARI PENGGUNA:
+"${userMsg}"
+
+Harap perbarui kode di atas sesuai instruksi pengguna tersebut dan berikan seluruh kode HTML barunya secara lengkap.`;
+
+    let attempts = 0;
+    const maxRetries = 5;
+    let success = false;
+    let currentDelay = 1000;
+
+    while (attempts < maxRetries && !success) {
+      try {
+        const responseText = await callAIAPI(systemPrompt, userQuery);
+        const cleanedCode = cleanCodeMarkup(responseText);
+
+        setGeneratedCode(cleanedCode);
+
+        const nextVersionNum = historyList.length + 1;
+        const newVersionItem = {
+          version: nextVersionNum,
+          prompt: userMsg,
+          code: cleanedCode
+        };
+
+        setHistoryList(prev => [...prev, newVersionItem]);
+        setCurrentVersion(nextVersionNum);
+
+        setChatLogs(prev => [...prev, {
+          sender: 'ai',
+          text: `Selesai! Saya telah memperbarui aplikasi ke Versi ${nextVersionNum} untuk menerapkan: "${userMsg}". Silakan cek hasil perubahannya langsung!`,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        }]);
+
+        setPreviewKey(prev => prev + 1);
+        success = true;
+      } catch (err) {
+        attempts++;
+        if (attempts >= maxRetries) {
+          setErrorMsg(`Gagal merevisi kode. Detail Error: ${err.message}`);
+          setChatLogs(prev => [...prev, {
+            sender: 'ai',
+            text: `Maaf, terjadi kendala saat mencoba memperbarui aplikasi. Pastikan API Key terisi dan coba kirim ulang perintahmu.`,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          }]);
+        } else {
+          await new Promise(resolve => setTimeout(resolve, currentDelay));
+          currentDelay *= 2;
+        }
+      }
+    }
+    setIsGenerating(false);
+  };
+
+  // Fungsi utilitas pemanggilan API eksternal
+  const callAIAPI = async (systemPrompt, userQuery) => {
+    if (provider === 'gemini') {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: userQuery }] }],
+          systemInstruction: { parts: [{ text: systemPrompt }] }
+        })
+      });
+      if (!res.ok) throw new Error(`Status: ${res.status}`);
+      const data = await res.json();
+      return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    } else if (provider === 'openai') {
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userQuery }
+          ]
+        })
+      });
+      if (!res.ok) throw new Error(`Status: ${res.status}`);
+      const data = await res.json();
+      return data.choices?.[0]?.message?.content || '';
+    } else {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01'
+        },
+        body: JSON.stringify({
+          model: "claude-3-5-sonnet-20240620",
+          max_tokens: 4000,
+          system: systemPrompt,
+          messages: [{ role: "user", content: userQuery }]
+        })
+      });
+      if (!res.ok) throw new Error(`Status: ${res.status}`);
+      const data = await res.json();
+      return data.content?.[0]?.text || '';
+    }
+  };
+
+  const cleanCodeMarkup = (text) => {
+    let clean = text;
+    const regex = /```html\s*([\s\S]*?)\s*```/i;
+    const match = text.match(regex);
+    if (match && match[1]) {
+      clean = match[1];
+    } else {
+      clean = text.replace(/```[a-z]*\n?/gi, '').replace(/```$/g, '');
+    }
+    return clean.trim();
+  };
+
+  const rollbackToVersion = (versionItem) => {
+    setGeneratedCode(versionItem.code);
+    setCurrentVersion(versionItem.version);
+    setPreviewKey(prev => prev + 1);
+    
+    setChatLogs(prev => [...prev, {
+      sender: 'ai',
+      text: `🔄 Berhasil kembali ke Versi ${versionItem.version} ("${versionItem.prompt}"). Kode telah diperbarui!`,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    }]);
+  };
+
+  // --- LOGIKA EKSPOR: DOWNLOAD FILE HTML UTUH ---
+  const downloadSingleHTML = () => {
+    const blob = new Blob([generatedCode], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `vibecode-app-v${currentVersion}.html`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setShowExportModal(false);
+  };
+
+  // --- LOGIKA EKSPOR: DOWNLOAD BUNDLE ZIP ---
+  const downloadZipBundle = () => {
+    if (typeof window.JSZip === 'undefined') {
+      setErrorMsg('Pustaka JSZip belum siap dimuat di halaman. Coba sesaat lagi.');
+      return;
+    }
+
+    setIsExporting(true);
+    const zip = new window.JSZip();
+
+    // 1. Masukkan kode aplikasi utama ke index.html
+    zip.file('index.html', generatedCode);
+
+    // 2. Buat file instruksi README untuk pengguna awam
+    const readmeContent = `=====================================================
+  APLIKASI HASIL VIBECODE AI - VERSI ${currentVersion}
+=====================================================
+
+Terima kasih telah menggunakan VibeCode AI untuk membuat aplikasi ini!
+Aplikasi Anda telah dikemas dan siap dijalankan.
+
+CARA MENJALANKAN APLIKASI:
+--------------------------
+1. Ekstrak file ZIP ini ke komputer Anda.
+2. Klik ganda pada berkas 'index.html' untuk membukanya di browser apa pun (Chrome, Edge, Safari, Firefox).
+3. Aplikasi Anda akan langsung berjalan tanpa memerlukan koneksi internet khusus (kecuali jika menggunakan komponen eksternal/AI online).
+
+CARA MEMBAGIKAN KE INTERNET (ONLINE):
+------------------------------------
+Jika Anda ingin orang lain bisa membuka aplikasi ini melalui link internet:
+1. Buka situs https://www.netlify.com/ atau https://render.com/
+2. Lakukan pendaftaran akun gratis.
+3. Seret dan jatuhkan folder hasil ekstrak ZIP ini ke area upload "Netlify Drop".
+4. Website Anda akan langsung online dan Anda akan mendapatkan link gratis yang bisa dibagikan!
+
+Dibuat dengan cinta menggunakan VibeCode AI Engine 🚀
+`;
+    zip.file('README.txt', readmeContent);
+
+    // 3. Bangun paket ZIP dan unduh langsung di browser
+    zip.generateAsync({ type: 'blob' }).then((content) => {
+      const url = URL.createObjectURL(content);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `vibecode-project-v${currentVersion}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setIsExporting(false);
+      setShowExportModal(false);
+    }).catch(err => {
+      console.error(err);
+      setErrorMsg('Gagal membuat bundel ZIP ekspor.');
+      setIsExporting(false);
+    });
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
+      
+      {/* Header Utama */}
+      <header className="border-b border-slate-800 bg-slate-900/60 backdrop-blur-md px-6 py-4 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-50">
+        <div className="flex items-center gap-3">
+          <div className="bg-gradient-to-tr from-indigo-500 to-purple-600 p-2.5 rounded-xl shadow-lg">
+            <Sparkles className="w-6 h-6 text-white animate-pulse" />
+          </div>
+          <div>
+            <h1 className="text-xl font-black bg-gradient-to-r from-white via-slate-200 to-indigo-400 bg-clip-text text-transparent">VIBECODE AI</h1>
+            <p className="text-[10px] text-slate-400 font-semibold tracking-wider uppercase">Generasi Aplikasi Tanpa Kode</p>
+          </div>
+        </div>
+
+        {/* API Selector & Token Config */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center bg-slate-800/80 rounded-xl p-1 border border-slate-700">
+            <button 
+              onClick={() => setProvider('gemini')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${provider === 'gemini' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}
+            >
+              <Cpu className="w-3.5 h-3.5" /> Gemini
+            </button>
+            <button 
+              onClick={() => setProvider('openai')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${provider === 'openai' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}
+            >
+              OpenAI
+            </button>
+            <button 
+              onClick={() => setProvider('claude')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${provider === 'claude' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}`}
+            >
+              Claude
+            </button>
+          </div>
+
+          <div className="relative">
+            <span className="absolute inset-y-0 left-3 flex items-center text-slate-500">
+              <Lock className="w-3.5 h-3.5" />
+            </span>
+            <input 
+              type="password" 
+              placeholder={`${provider.toUpperCase()} API Key...`}
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              className="bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-4 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-48 transition-all"
+            />
+          </div>
+        </div>
+      </header>
+
+      {/* Main Layout Grid */}
+      <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 p-6 overflow-hidden">
+        
+        {/* PANEL KONTROL KIRI (5 Columns) - Konfigurasi & Chat Revisi */}
+        <section className="lg:col-span-5 flex flex-col gap-5 overflow-y-auto max-h-[calc(100vh-140px)] pr-1">
+          
+          {/* TAB 1: Pembuatan Awal */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col gap-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="p-1.5 bg-indigo-500/10 rounded-lg text-indigo-400"><Layers className="w-4 h-4" /></span>
+                <h2 className="font-bold text-sm text-slate-200">1. Generator Aplikasi Baru</h2>
+              </div>
+              <span className="text-[10px] bg-slate-800 text-slate-400 px-2.5 py-0.5 rounded-full font-medium">Langkah Awal</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setTargetPlatform('web')}
+                className={`p-3 rounded-xl border flex flex-col items-center gap-1.5 transition-all ${targetPlatform === 'web' ? 'bg-indigo-500/10 border-indigo-500 text-white' : 'bg-slate-800/40 border-slate-700/60 text-slate-400 hover:bg-slate-800'}`}
+              >
+                <Globe className="w-4 h-4" />
+                <span className="text-xs font-semibold">Aplikasi Web</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTargetPlatform('mobile')}
+                className={`p-3 rounded-xl border flex flex-col items-center gap-1.5 transition-all ${targetPlatform === 'mobile' ? 'bg-indigo-500/10 border-indigo-500 text-white' : 'bg-slate-800/40 border-slate-700/60 text-slate-400 hover:bg-slate-800'}`}
+              >
+                <Smartphone className="w-4 h-4" />
+                <span className="text-xs font-semibold">Aplikasi Mobile</span>
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-1.5 relative">
+              <textarea
+                value={initialPrompt}
+                onChange={(e) => setInitialPrompt(e.target.value)}
+                placeholder="Tuliskan atau bicarakan ide awal aplikasimu di sini... (Misal: Aplikasi To-Do List dengan fitur prioritas)"
+                rows={3}
+                className="bg-slate-800/50 border border-slate-700 rounded-xl p-3 pr-10 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+              />
+              {/* Tombol Mic Generator */}
+              {isSpeechSupported && (
+                <button
+                  type="button"
+                  onClick={() => toggleListening('initial')}
+                  className={`absolute right-3 bottom-3 p-1.5 rounded-lg transition-all ${isListeningInitial ? 'bg-rose-500 text-white animate-pulse' : 'bg-slate-700 hover:bg-slate-600 text-slate-300'}`}
+                  title="Dikte dengan Suara (ID)"
+                >
+                  {isListeningInitial ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                </button>
+              )}
+            </div>
+
+            <button
+              onClick={generateInitialApp}
+              disabled={isGenerating}
+              className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Buat Dari Nol</span>
+            </button>
+          </div>
+
+          {/* TAB 2: Chat revisi dan Iterasi */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex-1 flex flex-col min-h-[380px]">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <span className="p-1.5 bg-emerald-500/10 rounded-lg text-emerald-400"><MessageSquare className="w-4 h-4" /></span>
+                <h2 className="font-bold text-sm text-slate-200">2. Revisi & Poles Aplikasi (Vibe Chat)</h2>
+              </div>
+              <span className="text-xs text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded-full">Aktif</span>
+            </div>
+
+            {/* Kotak Riwayat Percakapan Chat */}
+            <div className="flex-1 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 overflow-y-auto max-h-[220px] flex flex-col gap-3 mb-3">
+              {chatLogs.map((chat, idx) => (
+                <div key={idx} className={`flex gap-2.5 max-w-[85%] ${chat.sender === 'user' ? 'self-end flex-row-reverse' : 'self-start'}`}>
+                  <div className={`p-1 rounded-lg shrink-0 h-7 w-7 flex items-center justify-center ${chat.sender === 'user' ? 'bg-indigo-500/20 text-indigo-400' : 'bg-emerald-500/20 text-emerald-400'}`}>
+                    {chat.sender === 'user' ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
+                  </div>
+                  <div className={`p-2.5 rounded-xl text-xs leading-relaxed ${chat.sender === 'user' ? 'bg-indigo-600 text-white rounded-tr-none' : 'bg-slate-800 text-slate-200 rounded-tl-none'}`}>
+                    <p>{chat.text}</p>
+                    <span className="block text-[8px] text-slate-400 mt-1 text-right">{chat.timestamp}</span>
+                  </div>
+                </div>
+              ))}
+              <div ref={chatEndRef} />
+            </div>
+
+            {/* Status mendengarkan suara */}
+            {speechStatus && (
+              <div className="text-xs text-rose-400 flex items-center gap-1.5 mb-2 px-1 animate-pulse">
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>{speechStatus}</span>
+              </div>
+            )}
+
+            {/* Input Form Revisi */}
+            <form onSubmit={(e) => { e.preventDefault(); generateRevision(); }} className="flex gap-2">
+              <div className="flex-1 relative flex items-center">
+                <input
+                  type="text"
+                  value={revisionPrompt}
+                  onChange={(e) => setRevisionPrompt(e.target.value)}
+                  disabled={isGenerating || historyList.length === 0}
+                  placeholder={historyList.length === 0 ? "Bikin aplikasi dulu di atas..." : "Ucapkan revisi atau ketik..."}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-4 pr-10 py-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 placeholder-slate-500 disabled:opacity-50"
+                />
+                {/* Tombol Mic Chat Revisi */}
+                {isSpeechSupported && (
+                  <button
+                    type="button"
+                    onClick={() => toggleListening('revision')}
+                    disabled={isGenerating || historyList.length === 0}
+                    className={`absolute right-2 p-1.5 rounded-lg transition-all ${isListeningRevision ? 'bg-rose-500 text-white animate-pulse' : 'bg-slate-700 hover:bg-slate-600 text-slate-300 disabled:opacity-50'}`}
+                    title="Bicara Revisi (ID)"
+                  >
+                    {isListeningRevision ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                  </button>
+                )}
+              </div>
+              
+              <button
+                type="submit"
+                disabled={isGenerating || !revisionPrompt.trim()}
+                className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 p-2.5 rounded-xl transition duration-150 disabled:opacity-50 flex items-center justify-center"
+              >
+                {isGenerating ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              </button>
+            </form>
+          </div>
+
+          {/* TAB 3: Riwayat Versi Kode (Version Rollback) */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+            <div className="flex items-center gap-2 mb-3">
+              <History className="w-4 h-4 text-slate-400" />
+              <h3 className="font-bold text-xs text-slate-300">Riwayat Versi Aplikasi ({historyList.length})</h3>
+            </div>
+            
+            <div className="space-y-1.5 max-h-[110px] overflow-y-auto">
+              {historyList.map((item, index) => (
+                <div 
+                  key={index} 
+                  className={`flex items-center justify-between p-2 rounded-lg text-xs transition ${currentVersion === item.version ? 'bg-indigo-500/10 border border-indigo-500/30' : 'hover:bg-slate-800/60'}`}
+                >
+                  <div className="flex flex-col truncate pr-2">
+                    <span className="font-bold text-slate-200">Versi {item.version}</span>
+                    <span className="text-[10px] text-slate-400 truncate">{item.prompt}</span>
+                  </div>
+                  {currentVersion !== item.version && (
+                    <button
+                      onClick={() => rollbackToVersion(item)}
+                      className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-[10px] flex items-center gap-1 transition"
+                    >
+                      <RotateCcw className="w-2.5 h-2.5" /> Kembali
+                    </button>
+                  )}
+                  {currentVersion === item.version && (
+                    <span className="text-[10px] text-indigo-400 font-bold bg-indigo-500/20 px-1.5 py-0.5 rounded">Aktif</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Menampilkan Pesan Error */}
+          {errorMsg && (
+            <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl flex items-start gap-2 text-rose-300 text-xs">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+        </section>
+
+        {/* PANEL HASIL/PREVIEW KANAN (7 Columns) - Preview Live & Kode */}
+        <section className="lg:col-span-7 flex flex-col bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl min-h-[500px]">
+          
+          {/* Header Panel Tab */}
+          <div className="border-b border-slate-800 bg-slate-950/40 px-5 py-3 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-1.5 bg-slate-800/60 rounded-xl p-1 border border-slate-700/50">
+              <button
+                onClick={() => setActiveTab('preview')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === 'preview' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'}`}
+              >
+                <Eye className="w-3.5 h-3.5" /> Live Preview
+              </button>
+              <button
+                onClick={() => setActiveTab('code')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === 'code' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'}`}
+              >
+                <Code className="w-3.5 h-3.5" /> Source Code
+              </button>
+            </div>
+
+            {/* Action Buttons */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleCopy}
+                className="bg-slate-800 hover:bg-slate-700 border border-slate-700/80 p-2 rounded-xl text-slate-300 hover:text-white transition-all duration-150"
+                title="Salin Kode"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              </button>
+              
+              {/* Tombol Ekspor Premium */}
+              <button
+                onClick={() => setShowExportModal(true)}
+                className="bg-indigo-600 hover:bg-indigo-500 border border-indigo-500 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all"
+                title="Unduh Aplikasi"
+              >
+                <Download className="w-3.5 h-3.5" /> Ekspor App
+              </button>
+
+              <button
+                onClick={() => setPreviewKey(prev => prev + 1)}
+                className="bg-slate-800 hover:bg-slate-700 border border-slate-700/80 p-2 rounded-xl text-slate-300 hover:text-white transition-all duration-150"
+                title="Muat Ulang Preview"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Area Konten Panel */}
+          <div className="flex-1 bg-slate-950/20 relative flex flex-col">
+            {activeTab === 'preview' ? (
+              <div className="flex-1 flex items-center justify-center p-4 bg-slate-950">
+                <iframe
+                  key={previewKey}
+                  ref={iframeRef}
+                  title="VibeCode Render Engine"
+                  srcDoc={generatedCode}
+                  sandbox="allow-scripts"
+                  className="w-full h-full border-0 rounded-xl bg-slate-900 shadow-inner min-h-[480px]"
+                />
+              </div>
+            ) : (
+              <div className="flex-1 p-4 font-mono text-[11px] leading-relaxed overflow-auto max-h-[550px] bg-slate-950/80 text-emerald-400">
+                <pre>{generatedCode}</pre>
+              </div>
+            )}
+          </div>
+        </section>
+
+      </main>
+
+      {/* --- MODAL DIALOG EKSPOR --- */}
+      {showExportModal && (
+        <div className="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50 animate-fadeIn">
+          <div className="bg-slate-900 border border-slate-800 p-6 rounded-3xl w-full max-w-md shadow-2xl relative">
+            <h3 className="text-base font-extrabold text-white flex items-center gap-2 mb-2">
+              <Download className="w-5 h-5 text-indigo-400" />
+              <span>Ekspor Hasil Vibe Coding</span>
+            </h3>
+            <p className="text-xs text-slate-400 mb-6 leading-relaxed">
+              Selamat, aplikasimu siap diunduh! Silakan pilih format ekspor di bawah untuk mengambil kode sumbernya.
+            </p>
+
+            <div className="grid grid-cols-1 gap-3.5">
+              {/* Opsi 1: ZIP Bundle */}
+              <button
+                onClick={downloadZipBundle}
+                disabled={isExporting}
+                className="bg-slate-800 hover:bg-slate-700 border border-slate-700/60 p-4 rounded-2xl flex items-center gap-4 text-left transition-all"
+              >
+                <div className="bg-indigo-500/15 p-3 rounded-xl text-indigo-400">
+                  <FileArchive className="w-6 h-6" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-slate-100">Unduh Paket ZIP (Rekomendasi)</h4>
+                  <p className="text-[10px] text-slate-400 mt-0.5">Lengkap dengan berkas panduan 'README' cara menjalankan.</p>
+                </div>
+              </button>
+
+              {/* Opsi 2: Single HTML */}
+              <button
+                onClick={downloadSingleHTML}
+                className="bg-slate-800 hover:bg-slate-700 border border-slate-700/60 p-4 rounded-2xl flex items-center gap-4 text-left transition-all"
+              >
+                <div className="bg-emerald-500/15 p-3 rounded-xl text-emerald-400">
+                  <FileCode className="w-6 h-6" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-slate-100">Unduh Berkas HTML Mandiri</h4>
+                  <p className="text-[10px] text-slate-400 mt-0.5">Satu berkas HTML tunggal yang langsung bisa diklik jalan.</p>
+                </div>
+              </button>
+            </div>
+
+            {/* Tombol Tutup */}
+            <div className="mt-6 flex justify-end">
+              <button
+                onClick={() => setShowExportModal(false)}
+                className="text-xs text-slate-400 hover:text-white font-semibold transition"
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Footer Status */}
+      <footer className="border-t border-slate-800 px-6 py-3 bg-slate-950/80 text-center text-[10px] text-slate-500 flex justify-between items-center">
+        <span>© 2026 VibeCode AI Engine</span>
+        <span className="flex items-center gap-1.5"><Play className="w-3 h-3 text-emerald-400 animate-pulse" /> Sandbox Mode Ready</span>
+      </footer>
+
+    </div>
+  );
+}
+
+```
